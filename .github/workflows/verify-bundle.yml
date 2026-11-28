@@ -1,0 +1,56 @@
+name: Verify Briz VPN
+
+on:
+  push:
+    paths:
+      - '.github/workflows/verify-bundle.yml'
+      - 'briz-vpn.bundle'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - name: Check source bundle
+        run: git clone --branch main "$GITHUB_WORKSPACE/briz-vpn.bundle" code
+      - name: Test API and encrypted traffic
+        working-directory: code
+        run: |
+          PYTHONPATH=server python3 -m unittest discover -s server/tests -v
+          cd integration
+          go test -race -count=1 -v ./...
+      - name: Test deployed VPN, DNS and egress
+        working-directory: code
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wireguard-tools dnsutils ripgrep
+          sudo bash scripts/docker-smoke.sh
+
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - run: git clone --branch main "$GITHUB_WORKSPACE/briz-vpn.bundle" code
+      - run: brew install xcodegen
+      - working-directory: code/clients/ios
+        run: |
+          ./prepare.sh
+          xcodebuild -project BrizVPN.xcodeproj -scheme BrizVPN -configuration Debug -sdk iphoneos -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
